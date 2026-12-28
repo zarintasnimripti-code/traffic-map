@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Milan internet load map</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<style>
+  :root { --low:#06d6a0; --normal:#ffbe0b; --high:#ff006e; }
+  html, body { height:100%; margin:0; font:13px/1.4 system-ui, sans-serif; color:#14213d; }
+  #map { position:absolute; inset:0; }
+  /* Retro TV: orange body, blue screen, knobs, speaker, legs */
+  .tv { position:absolute; z-index:1; top:44px; display:flex; gap:6px; padding:8px; background:#f3efe6;
+    border:6px solid #e9a23b; border-radius:20px; outline:2px solid #3b2a1a; box-shadow:0 10px 22px rgba(20,20,60,.35); }
+  .tv::after { content:""; position:absolute; left:28px; right:28px; bottom:-20px; height:12px;
+    background:linear-gradient(105deg,#8a4b22 9px,transparent 10px) left/50% 100% no-repeat,
+               linear-gradient(255deg,#8a4b22 9px,transparent 10px) right/50% 100% no-repeat; }
+  .antenna { position:absolute; left:50%; bottom:100%; width:90px; margin:0 0 6px -45px; }
+  .screen { box-sizing:border-box; overflow:auto; padding:8px; border:5px solid #5b8fc4; border-radius:16px;
+    background:linear-gradient(160deg,#eaf6ff,#c4def5); }
+  .side { width:30px; display:flex; flex-direction:column; align-items:center; gap:8px; padding-top:6px; }
+  .side i { width:24px; height:24px; border-radius:50%; border:2px solid #222;
+    background:linear-gradient(45deg,#777 42%,#ddd 43% 57%,#777 58%); }
+  .side b { width:26px; flex:1; min-height:30px; margin-top:6px;
+    background:repeating-linear-gradient(#333 0 3px,transparent 3px 8px); }
+  #tvControls { left:10px; }
+  #controls { width:190px; max-height:60vh; }
+  #tvInfo { right:10px; display:none; }
+  #info { width:215px; max-height:62vh; }
+  h1 { font-size:15px; margin:0; color:#5b5bd6; }
+  p { margin:4px 0; }
+  select, button { font:inherit; margin:2px 1px 2px 0; }
+  select { max-width:100%; }
+  button { border:0; border-radius:20px; background:#5b5bd6; color:#fff; padding:3px 9px; cursor:pointer; }
+  input[type=range] { width:100%; }
+  .key i { display:inline-block; width:9px; height:9px; margin:0 3px 0 5px; }
+  #chart { width:100%; height:55px; }
+  .host { display:flex; gap:6px; align-items:flex-end; }
+  .host svg { flex:none; width:54px; }
+  .say { background:#fff; border:2px solid #ffb703; border-radius:12px 12px 12px 2px; padding:6px 8px; }
+  .sky { display:flex; align-items:center; gap:8px; margin:6px 0; font-weight:700; }
+  .sky svg { width:48px; flex:none; }
+  @media (max-width:640px) {
+    .side, .antenna, .tv::after { display:none; }
+    #tvControls { top:10px; }
+    #tvInfo { top:auto; bottom:30px; left:10px; }
+    #info { width:100%; max-height:34vh; }
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div class="tv" id="tvControls"><svg class="antenna" viewBox="0 0 90 40" aria-hidden="true"><path d="M45 34L12 4M45 34L78 4" stroke="#333" stroke-width="2.5"/>
+<circle cx="12" cy="4" r="3"/><circle cx="78" cy="4" r="3"/><path d="M30 40a15 11 0 0 1 30 0z" fill="#e63950"/></svg>
+<div class="screen" id="controls">
+  <h1>Milan internet load</h1>
+  <p>Demo: Milan data from Nov 2013, shown on current dates</p>
+  <label>Date <select id="date"></select></label>
+  <p>Time: <b id="clock"></b></p>
+  <input type="range" id="hour" min="0" max="23" value="17" aria-label="Hour of day">
+  <button id="now">Now</button>
+  <button id="play">Play</button>
+  <button id="tilt">3D view</button>
+  <button id="voice">Voice on</button>
+  <button data-go="9.1900,45.4642">Duomo</button>
+  <button id="world">World view</button>
+  <p class="key"><i style="background:var(--low)"></i>Low<i style="background:var(--normal)"></i>Normal<i style="background:var(--high)"></i>High</p>
+  <p id="status">Loading data…</p>
+</div>
+
+<div class="side"><i></i><i></i><b></b></div>
+</div>
+
+<div class="tv" id="tvInfo"><svg class="antenna" viewBox="0 0 90 40" aria-hidden="true"><path d="M45 34L12 4M45 34L78 4" stroke="#333" stroke-width="2.5"/>
+<circle cx="12" cy="4" r="3"/><circle cx="78" cy="4" r="3"/><path d="M30 40a15 11 0 0 1 30 0z" fill="#e63950"/></svg>
+<div class="screen" id="info"></div><div class="side"><i></i><i></i><b></b></div></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let data, selected = null, timer = null, t = 0;
+
+// Colourful basemap: bright countries when zoomed out, matching city colours when zoomed in
+function worldStyle() {
+  const om = (id, type, layer, paint, extra = {}) => ({ id, type, source: "om", "source-layer": layer, paint, ...extra });
+  const text = (color, size = 13) => ({ paint: { "text-color": color, "text-halo-color": "#fff", "text-halo-width": 1.5 },
+    layout: { "text-field": ["coalesce", ["get", "name:en"], ["get", "name_en"], ["get", "NAME"], ["get", "name"]],
+      "text-font": ["Noto Sans Regular"], "text-size": size } });
+  return {
+    version: 8,
+    glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+    sources: {
+      om: { type: "vector", url: "https://tiles.openfreemap.org/planet",
+        attribution: "OpenFreeMap © OpenMapTiles, data © OpenStreetMap. Traffic data: Telecom Italia (ODbL)" },
+      countries: { type: "geojson", attribution: "Natural Earth",
+        data: "https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@v5.1.2/geojson/ne_110m_admin_0_countries.geojson" }
+    },
+    layers: [
+      { id: "land", type: "background", paint: { "background-color": "#ffe8cf" } },
+      om("green", "fill", "landcover", { "fill-color": "#8fdcd3" }),
+      om("park", "fill", "park", { "fill-color": "#6fd0c6", "fill-opacity": 0.7 }),
+      om("water", "fill", "water", { "fill-color": "#c6edfd" }),
+      om("road", "line", "transportation", { "line-color": "#fff",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 10, 0.5, 16, 6] }, { minzoom: 10 }),
+      om("main-road", "line", "transportation", { "line-color": "#fbab3f",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 8, 0.8, 16, 9] },
+        { minzoom: 8, filter: ["match", ["get", "class"], ["motorway", "trunk", "primary"], true, false] }),
+      om("building", "fill", "building", { "fill-color": "#ff9f95", "fill-opacity": 0.6 }, { minzoom: 14 }),
+      { id: "country-fill", type: "fill", source: "countries", maxzoom: 6, paint: { "fill-outline-color": "#fff",
+        "fill-color": ["match", ["get", "MAPCOLOR7"], 1, "#fa6868", 2, "#fbab3f", 3, "#1fbcbf", 4, "#ffc097",
+          5, "#fa6868", 6, "#1fbcbf", "#fbab3f"] } },
+      { id: "country-name", type: "symbol", source: "countries", maxzoom: 6, ...text("#1d3048", 12) },
+      { id: "ocean-name", type: "symbol", source: "om", "source-layer": "water_name", maxzoom: 6, ...text("#1aa3b0", 15) },
+      { id: "place-label", type: "symbol", source: "om", "source-layer": "place", minzoom: 6, ...text("#1d3048") }
+    ]
+  };
+}
+
+const map = new maplibregl.Map({
+  container: "map",
+  center: [9.19, 45.4642],
+  zoom: 12,
+  pitch: 45,
+  style: worldStyle()
+});
+map.addControl(new maplibregl.NavigationControl(), "bottom-right");
+map.addControl(new maplibregl.ScaleControl());
+
+map.on("load", async () => {
+  try {
+    const [grid, traffic] = await Promise.all(["data/grid.geojson", "data/traffic.json"]
+      .map(async url => {
+        const r = await fetch(url);
+        if (!r.ok) throw new Error(url + " not found");
+        return r.json();
+      }));
+    data = traffic;
+    map.addSource("grid", { type: "geojson", data: grid });
+    const colour = ["case", ["boolean", ["feature-state", "picked"], false], "#7b2cbf",
+      ["match", ["feature-state", "load"], 0, "#06d6a0", 1, "#ffbe0b", 2, "#ff006e", "#888888"]];
+    map.addLayer({ id: "cells", type: "fill-extrusion", source: "grid", paint: {
+      "fill-extrusion-color": colour,
+      "fill-extrusion-height": ["match", ["feature-state", "load"], 1, 90, 2, 260, 15],
+      "fill-extrusion-opacity": 0.6 } }, "place-label");
+    setup();
+  } catch (e) {
+    $("status").textContent = "Could not load: " + e.message + ". Check the data folder and use Live Server.";
+  }
+});
+
+function setup() {
+  // Times look like 2013-11-09T17:00:00+01:00, already in Milan time
+  const dates = [...new Set(data.times.map(s => s.slice(0, 10)))];
+  // Each real date uses the sample-week day with the same weekday
+  const options = [];
+  for (let k = 0; k < 7; k++) {
+    const day = new Date();
+    day.setDate(day.getDate() + k);
+    const match = dates.find(d => new Date(d + "T12:00").getDay() === day.getDay());
+    if (match) options.push(`<option value="${match}">${k === 0 ? "Today, " : ""}${day.toDateString()}</option>`);
+  }
+  $("date").innerHTML = options.join("");
+  $("date").onchange = pick;
+  $("hour").oninput = pick;
+  $("play").onclick = () => {
+    if (timer) return stop();
+    $("play").textContent = "Pause";
+    timer = setInterval(() => show((t + 1) % data.times.length), 900);
+  };
+  document.querySelector("[data-go]").onclick = e =>
+    map.flyTo({ center: e.target.dataset.go.split(",").map(Number), zoom: 14 });
+
+  $("world").onclick = () => map.flyTo({ center: [20, 25], zoom: 1.5, pitch: 0 });
+  $("tilt").onclick = () => map.easeTo({ pitch: map.getPitch() > 0 ? 0 : 45 });
+  $("voice").onclick = () => {
+    voiceOn = !voiceOn;
+    $("voice").textContent = voiceOn ? "Voice on" : "Voice off";
+    if (!voiceOn) window.speechSynthesis?.cancel();
+  };
+  map.on("click", "cells", e => {
+    const state = on => map.setFeatureState({ source: "grid", id: selected }, { picked: on });
+    if (selected !== null) state(false);
+    selected = e.features[0].id;
+    state(true);
+    stop();
+    details();
+    speak();
+  });
+  map.on("mouseenter", "cells", () => map.getCanvas().style.cursor = "pointer");
+  map.on("mouseleave", "cells", () => map.getCanvas().style.cursor = "");
+
+  $("status").textContent = "Click a square for details.";
+  $("now").onclick = goNow;
+  goNow();
+}
+
+function goNow() {
+  $("date").selectedIndex = 0;
+  $("hour").value = new Date().getHours();
+  pick();
+}
+
+function stop() {
+  clearInterval(timer);
+  timer = null;
+  $("play").textContent = "Play";
+}
+
+// Find the chosen date and hour in the data
+function pick() {
+  stop();
+  const key = $("date").value + "T" + String($("hour").value).padStart(2, "0");
+  const i = data.times.findIndex(s => s.startsWith(key));
+  if (i >= 0) show(i);
+}
+
+// Recolor all squares for hour number i
+function show(i) {
+  t = i;
+  const s = data.times[i];
+  $("date").value = s.slice(0, 10);
+  $("hour").value = Number(s.slice(11, 13));
+  $("clock").textContent = s.slice(11, 16);
+  // Forecast days use predicted load, earlier days use actual load
+  $("status").textContent = data.label[i] ? "Model forecast from sample data." : "Sample-week data, not a forecast.";
+  (data.label[i] || data.actualLabel[i]).forEach((v, c) => map.setFeatureState({ source: "grid", id: c + 1 }, { load: v }));
+  details();
+}
+
+// The presenter: a faceless man in a suit; his tie shows the load colour
+const man = tie => `<svg viewBox="0 0 64 90" aria-hidden="true">
+  <circle cx="32" cy="34" r="31" fill="#ffd166"/>
+  <circle cx="32" cy="23" r="15" fill="#e8ac7e"/>
+  <path d="M17 21q0-17 17-16 14 1 13 17-6-9-15-9t-15 8z" fill="#4a2c2a"/>
+  <path d="M4 90V62q0-18 20-21h16q20 3 20 21v28z" fill="#3a56d4"/>
+  <path d="M23 41l9 20 9-20z" fill="#fff"/>
+  <path d="M29 44h6l2 24-5 7-5-7z" fill="${tie}"/>
+  <circle cx="49" cy="62" r="3" fill="#ff5d8f"/></svg>`;
+
+// Voice: uses the speech engine built into the browser
+let voiceOn = true, lastText = "";
+function speak() {
+  if (!("speechSynthesis" in window)) return;
+  speechSynthesis.cancel();
+  if (!voiceOn) return;
+  const u = new SpeechSynthesisUtterance(lastText);
+  u.lang = "en-US";
+  u.rate = 0.95;
+  const v = speechSynthesis.getVoices().find(v => v.lang.startsWith("en") && /\bmale\b|david|daniel|george|mark/i.test(v.name));
+  if (v) u.voice = v;
+  speechSynthesis.speak(u);
+}
+
+const sky = [
+  ["Sunny", `<circle cx="35" cy="35" r="24" fill="none" stroke="#fb8500" stroke-width="6" stroke-dasharray="4 6"/><circle cx="35" cy="35" r="17" fill="#ffd60a"/>`],
+  ["Partly cloudy", `<circle cx="44" cy="24" r="19" fill="none" stroke="#fb8500" stroke-width="6" stroke-dasharray="4 6"/><circle cx="44" cy="24" r="12" fill="#ffd60a"/><path d="M18 56a11 11 0 0 1 2-22 16 16 0 0 1 30-3 13 13 0 0 1 3 25z" fill="#90caf9"/>`],
+  ["Cloudy", `<path d="M18 56a11 11 0 0 1 2-22 16 16 0 0 1 30-3 13 13 0 0 1 3 25z" fill="#6c7a96"/><path d="M24 60l-4 8M37 60l-4 8M50 60l-4 8" stroke="#3a86ff" stroke-width="4"/>`]
+];
+
+// Is the chosen date and hour in the future, now, or in the past?
+function tense() {
+  const days = $("date").selectedIndex, gap = Number($("hour").value) - new Date().getHours();
+  return days > 0 || gap > 0 ? "future" : gap < 0 ? "past" : "now";
+}
+
+function message(c, load, forecast, when) {
+  const word = ["quiet", "fairly steady", "busy"][load];
+  if (!forecast) return { future: "It will probably be ", now: "Right now it is probably ", past: "It was probably " }[when]
+    + word + " here, going by our sample week.";
+
+  const next = data.outlook && data.outlook[t];      // loads 1, 2 and 3 hours later
+  const after = n => `about ${n} hour${n > 1 ? "s" : ""} later`;
+  let text = {
+    future: ["It will be quiet here, so the internet will likely be smooth.", "The network will likely be steady here.", "It will likely be busy here, so the internet may be slow."],
+    now: ["Good news! It's quiet here, so the internet is likely smooth.", "The network is steady here.", "It's busy here, so the internet may be slow."],
+    past: ["It was quiet here, so the internet was likely smooth.", "The network was likely steady here.", "It was likely busy here, so the internet may have been slow."]
+  }[when][load];
+  if (when === "past") return text;
+
+  const busy = next ? next.findIndex(h => h[c] === 2) : -1;
+  const better = next ? next.findIndex(h => h[c] >= 0 && h[c] < 2) : -1;
+  if (load === 1 && busy >= 0) return text + ` It may get busy ${after(busy + 1)}.`;
+  if (load < 2) return text + (when === "future" ? " You will be able to enjoy it!" : " Enjoy!");
+  if (better >= 0) text += ` It may get better ${after(better + 1)}.`;
+  return text + (when === "future" ? " You will need a little patience." : " Please have patience.");
+}
+
+function details() {
+  if (selected === null) return;
+  const c = selected - 1;
+  const num = v => v.toLocaleString("en-US");
+  const actual = data.actual.map(h => h[c]);
+  const predicted = data.predicted.map(h => h ? h[c] : null);
+  const max = Math.max(...actual, ...predicted.map(v => v ?? 0), 1);
+  const line = (values, color) => `<polyline fill="none" stroke="${color}" stroke-width="1.5"
+    points="${values.map((v, i) => v === null ? "" : `${i / (values.length - 1) * 240},${68 - v / max * 64}`).join(" ")}"/>`;
+  const x = t / (data.times.length - 1) * 240;
+
+  $("tvInfo").style.display = "flex";
+  const forecast = predicted[t] !== null;
+  const load = (data.label[t] || data.actualLabel[t])[c];
+  $("info").innerHTML = `
+    <div class="host">${man(["#06d6a0", "#ffbe0b", "#ff006e"][load])}
+      <div class="say">${lastText = message(c, load, forecast, tense())}</div></div>
+    <button onclick="speak()">🔊 Hear it</button>
+    <div class="sky"><svg viewBox="0 0 70 70" aria-hidden="true">${sky[load][1]}</svg>${{ future: "Expected network weather", now: "Network weather now", past: "Network weather then" }[tense()]}: ${sky[load][0]}</div>
+    <p>Square ${selected}, ${$("date").selectedOptions[0].textContent}, ${data.times[t].slice(11, 16)}</p>
+    <details><summary>Show numbers</summary>
+    <p>${forecast ? `Predicted traffic: <b>${num(predicted[t])}</b><br>` : ""}
+    Recorded in sample week: <b>${num(actual[t])}</b><br>
+    Load: <b>${data.labelNames[load]}</b></p>
+    <svg id="chart" viewBox="0 0 240 70" preserveAspectRatio="none">
+      ${line(actual, "#14213d")}${line(predicted, "#2b6fff")}
+      <line x1="${x}" x2="${x}" y1="0" y2="70" stroke="#ff006e"/>
+    </svg>
+    <p>Sample week, Mon to Sun: black is recorded, blue is predicted. Units are relative activity, not Mbps.</p></details>`;
+}
+</script>
+</body>
+</html>

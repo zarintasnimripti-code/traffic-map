@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web ForeCast</title>
+<style>
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; overflow-x:hidden; text-align:center;
+    font:16px/1.5 system-ui, sans-serif; color:#1d3048; background:#c6edfd; }
+  main { position:relative; padding:16px; width:min(620px, 100%); }
+  .cloud { position:fixed; left:-200px; width:150px; height:44px; border-radius:40px; background:#fff; opacity:.85;
+    animation:drift 30s linear infinite; }
+  .cloud::before { content:""; position:absolute; left:32px; top:-28px; width:66px; height:66px; border-radius:50%; background:#fff; }
+  @keyframes drift { to { transform:translateX(calc(100vw + 400px)); } }
+  .sun { position:fixed; top:30px; right:30px; width:90px; height:90px; border-radius:50%; background:#ffd60a;
+    box-shadow:0 0 0 12px #ffbe0b80, 0 0 0 26px #ffbe0b40; animation:glow 2s ease-in-out infinite alternate; }
+  @keyframes glow { to { transform:scale(1.12); } }
+  .antenna { width:140px; display:block; margin:0 auto -4px; }
+  .tv { padding:14px; background:#f3efe6; border:10px solid #e9a23b; border-radius:34px; outline:3px solid #3b2a1a;
+    box-shadow:0 18px 40px rgba(20,20,60,.3); }
+  .screen { padding:24px 16px; border:7px solid #5b8fc4; border-radius:24px; background:linear-gradient(160deg,#fff7d6,#d9f4ff 55%,#ffe0f0); }
+  h1 { margin:0; font-size:clamp(2.2rem, 9vw, 4rem); line-height:1.1;
+    background:linear-gradient(90deg,#fa6868,#fbab3f,#1fbcbf,#5b5bd6); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .line { font-size:1.15rem; font-weight:600; }
+  #channel { border:2px dashed #5b5bd6; border-radius:16px; background:#fff; color:inherit; font:inherit; padding:10px 14px; cursor:pointer; min-height:72px; width:100%; }
+  .start { display:inline-block; margin-top:18px; padding:12px 44px; border-radius:40px; background:#fa6868; color:#fff;
+    font-size:1.3rem; font-weight:800; text-decoration:none; box-shadow:0 6px 0 #b83a3a; }
+  .start:hover { background:#ff006e; transform:translateY(-2px); }
+  .start:active { transform:translateY(4px); box-shadow:0 2px 0 #b83a3a; }
+  .legs { display:flex; justify-content:space-between; padding:0 60px; }
+  .legs i { width:14px; height:30px; background:#8a4b22; border-radius:0 0 8px 8px; }
+  small { display:block; margin-top:14px; }
+  body.off main { transform:scaleY(.01); opacity:0; transition:.45s; }
+  @media (prefers-reduced-motion:reduce) { .cloud, .sun { animation:none; } .cloud { display:none; } }
+</style>
+</head>
+<body>
+<div class="sun"></div>
+<div class="cloud" style="top:12%"></div>
+<div class="cloud" style="top:55%; animation-delay:-12s; animation-duration:40s"></div>
+<div class="cloud" style="top:82%; animation-delay:-22s"></div>
+
+<main>
+  <svg class="antenna" viewBox="0 0 90 40" aria-hidden="true"><path d="M45 34L12 4M45 34L78 4" stroke="#333" stroke-width="2.5"/>
+    <circle cx="12" cy="4" r="3"/><circle cx="78" cy="4" r="3"/><path d="M30 40a15 11 0 0 1 30 0z" fill="#e63950"/></svg>
+  <div class="tv">
+    <div class="screen">
+      <h1>Web ForeCast</h1>
+      <p class="line">Know The Weather of Internet.</p>
+      <button id="channel">📺 Tap here to change the channel</button>
+      <a class="start" id="start" href="index.html">▶ Start</a>
+      <small>A demo built on Milan mobile traffic data from November 2013.</small>
+    </div>
+  </div>
+  <div class="legs"><i></i><i></i></div>
+</main>
+
+<script>
+  const channels = [
+    "☀️ Sunny: a quiet area. Likely smooth surfing!",
+    "⛅ Partly cloudy: a steady network.",
+    "🌧️ Cloudy: a busy area. A little patience!",
+    "🗺️ Pick any square in Milan and hear its forecast."
+  ];
+  let n = 0;
+  const box = document.getElementById("channel");
+  box.onclick = () => box.textContent = channels[n++ % channels.length];
+
+  // TV switch-off effect, then open the map
+  document.getElementById("start").onclick = e => {
+    e.preventDefault();
+    document.body.classList.add("off");
+    setTimeout(() => location.href = "index.html", 450);
+  };
+  // Show the page again if the person comes back
+  window.onpageshow = () => document.body.classList.remove("off");
+</script>
+</body>
+</html>
