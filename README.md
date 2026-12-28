@@ -2,7 +2,7 @@
 
 Internet traffic, told like the weather. Web ForeCast predicts how busy each part of Milan will be in the next hour and shows it on an interactive map with a spoken "network forecast".
 
-**Live demo:** `https://zarintasnimripti-code.github.io/web-forecast/start.html`
+**Live demo:** `https://zarintasnimripti-code.github.io/traffic-map/start.html`
 
 ![Map screenshot](images/map.png)
 
